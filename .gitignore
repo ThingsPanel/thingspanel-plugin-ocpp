@@ -2,3 +2,15 @@
 /.build/
 /stations.private.json
 /bridge.log
+
+.env
+.env.*
+!.env.example
+*.key
+*.p12
+*.pfx
+**/key.pem
+/dist/
+/build/
+/validation/
+/artifacts/
