@@ -18,7 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/santhosh-tekuri/jsonschema/v5"
 
-	ocppschemas "github.com/ThingsPanel/thingspanel-connector-kit/connectors/ocpp/schemas"
+	ocppschemas "github.com/ThingsPanel/thingspanel-plugin-ocpp/schemas"
 )
 
 const SnapshotPath = "/api/v1/ocpp/snapshot"

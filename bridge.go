@@ -1,6 +1,6 @@
 package main
 
-import "github.com/ThingsPanel/thingspanel-connector-kit/connectors/ocpp/internal/ocppwire"
+import "github.com/ThingsPanel/thingspanel-plugin-ocpp/internal/ocppwire"
 
 // Keep the driver/CLI contract while sharing the real transport with labsim.
 const snapshotPath = ocppwire.SnapshotPath

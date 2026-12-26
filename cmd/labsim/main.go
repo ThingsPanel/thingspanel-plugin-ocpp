@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/ThingsPanel/thingspanel-connector-kit/connectors/ocpp/internal/labsim"
+	"github.com/ThingsPanel/thingspanel-plugin-ocpp/internal/labsim"
 )
 
 func main() {

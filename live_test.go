@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ThingsPanel/thingspanel-connector-kit/connectors/ocpp/internal/labsim"
+	"github.com/ThingsPanel/thingspanel-plugin-ocpp/internal/labsim"
 )
 
 func TestLiveCaseSimulatorDiscoverCollectAndReconnect(t *testing.T) {

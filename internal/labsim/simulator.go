@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ThingsPanel/thingspanel-connector-kit/connectors/ocpp/internal/ocppwire"
+	"github.com/ThingsPanel/thingspanel-plugin-ocpp/internal/ocppwire"
 	"github.com/gorilla/websocket"
 )
 

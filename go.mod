@@ -1,4 +1,4 @@
-module github.com/ThingsPanel/thingspanel-connector-kit/connectors/ocpp
+module github.com/ThingsPanel/thingspanel-plugin-ocpp
 
 go 1.22
 

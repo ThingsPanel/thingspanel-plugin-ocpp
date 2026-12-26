@@ -1,5 +1,5 @@
 package main
 
-import "github.com/ThingsPanel/thingspanel-connector-kit/connectors/ocpp/schemas"
+import "github.com/ThingsPanel/thingspanel-plugin-ocpp/schemas"
 
 var versionDirectory = schemas.VersionDirectory
