@@ -56,7 +56,7 @@
     },
     {
       "path": "internal/ocppwire/bridge.go",
-      "sha256": "93b5c55c0724c526f09b80a300f00668f53b29ce490b7f1466cea566234fc5b9"
+      "sha256": "a8f18e469622989af25f01919d55e8ee72ba6689a3e39fbeda69770cfdbd23f9"
     },
     {
       "path": "live_test.go",
@@ -84,11 +84,15 @@
     },
     {
       "path": "schemas/validation.go",
-      "sha256": "1a328bc56df5e9c16cd5e9446268bfcf6c1a3f19c9a87829ea63203f226f8820"
+      "sha256": "c307cbd50897992602dda16baa9b8e2eb525e40c599c706c30c1939c80f5b471"
     },
     {
       "path": "validation.go",
       "sha256": "36d84679d664296bab3ab1f0d1eb8482189ddd7640f5349acbb8d7d69c6bbd96"
+    },
+    {
+      "path": "transaction_test.go",
+      "sha256": "22a950b5465bdeb4b2cf66c6509ffcd5e73506c66900d178a53e3cee60025177"
     }
   ],
   "third_party_terms": "Preserved in original license/NOTICE files; schemas/models/generated bindings keep their original license",
