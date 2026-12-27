@@ -352,6 +352,12 @@ func (b *Bridge) call(id, protocol string, f Call, booted *bool) []any {
 			timestamp = now.Format(time.RFC3339Nano)
 		}
 		update[prefix+"/status_timestamp"] = timestamp
+	case "TransactionEvent":
+		var err error
+		update, err = transactionTelemetry(protocol, f.Payload)
+		if err != nil {
+			return fail("PropertyConstraintViolation", err.Error())
+		}
 	case "MeterValues":
 		var err error
 		update, err = meterTelemetry(protocol, f.Payload)
@@ -372,6 +378,9 @@ func (b *Bridge) call(id, protocol string, f Call, booted *bool) []any {
 	// A station may resend delayed samples after a network outage. Never let
 	// an older sample replace the latest sample in a previous CALL.
 	for key, v := range update {
+		if f.Action == "TransactionEvent" {
+			break
+		}
 		if !strings.HasSuffix(key, "/timestamp") && !strings.HasSuffix(key, "/status_timestamp") {
 			continue
 		}
@@ -399,6 +408,34 @@ func (b *Bridge) call(id, protocol string, f Call, booted *bool) []any {
 			delete(update, root+"/unit")
 		}
 	}
+	if f.Action == "TransactionEvent" {
+		// Never replace newer event metadata with delayed events; seqNo orders
+		// within the same transaction. Across transactions use source timestamp.
+		if old, ok := st.Telemetry["transaction/latest_timestamp"].(string); ok {
+			next := update["transaction/latest_timestamp"].(string)
+			a, _ := time.Parse(time.RFC3339Nano, old)
+			z, _ := time.Parse(time.RFC3339Nano, next)
+			sameID := st.Telemetry["transaction/id"] == update["transaction/id"]
+			oldSeq, _ := st.Telemetry["transaction/sequence"].(float64)
+			nextSeq := update["transaction/sequence"].(float64)
+			stale := (sameID && nextSeq <= oldSeq) || (!sameID && !z.After(a))
+			if stale {
+				for k := range update {
+					delete(update, k)
+				}
+			}
+		}
+		// For a new event replace only the bounded latest transaction snapshot,
+		// clearing optional fields from previous events, not other telemetry.
+		if _, ok := update["transaction/id"]; ok {
+			st.Telemetry = clone(st.Telemetry)
+			for k := range st.Telemetry {
+				if strings.HasPrefix(k, "transaction/") {
+					delete(st.Telemetry, k)
+				}
+			}
+		}
+	}
 	fields := len(st.Telemetry)
 	for key := range update {
 		if _, exists := st.Telemetry[key]; !exists {
@@ -418,6 +455,57 @@ func (b *Bridge) call(id, protocol string, f Call, booted *bool) []any {
 		*booted = true
 	}
 	return []any{3, f.ID, result}
+}
+
+func transactionTelemetry(protocol string, p map[string]any) (map[string]any, error) {
+	if protocol == "ocpp1.6" {
+		return nil, fmt.Errorf("TransactionEvent requires OCPP 2.x")
+	}
+	info := p["transactionInfo"].(map[string]any)
+	id := value(info, "transactionId")
+	seq, ok := nonnegativeID(p["seqNo"])
+	if !ok || id == "" {
+		return nil, fmt.Errorf("invalid transaction ID or sequence")
+	}
+	n, _ := strconv.ParseFloat(seq, 64)
+	out := map[string]any{"transaction/id": id, "transaction/sequence": n, "transaction/event_type": value(p, "eventType"), "transaction/trigger_reason": value(p, "triggerReason"), "transaction/latest_timestamp": value(p, "timestamp")}
+	// Reporting only: intentionally do not process idToken, authorize accounts, charge costs,
+	// perform remote actions, or claim complete transaction lifecycle reconstruction.
+	for _, k := range []string{"chargingState", "stoppedReason", "timeSpentCharging", "operationMode"} {
+		if v, ok := info[k]; ok {
+			out["transaction/"+k] = v
+		}
+	}
+	if v, ok := p["offline"]; ok {
+		out["transaction/offline"] = v
+	}
+	var evseID string
+	if evse, ok := p["evse"].(map[string]any); ok {
+		evseID, ok = nonnegativeID(evse["id"])
+		if !ok || evseID == "0" {
+			return nil, fmt.Errorf("invalid transaction EVSE")
+		}
+		out["transaction/evse_id"] = evseID
+		if cid, present := evse["connectorId"]; present {
+			c, valid := nonnegativeID(cid)
+			if !valid || c == "0" {
+				return nil, fmt.Errorf("invalid transaction connector")
+			}
+			out["transaction/connector_id"] = c
+		}
+		if mv, ok := p["meterValue"]; ok {
+			converted, e := meterTelemetry(protocol, map[string]any{"evseId": evse["id"], "meterValue": mv})
+			if e != nil {
+				return nil, e
+			}
+			for k, v := range converted {
+				out["transaction/"+k] = v
+			}
+		}
+	}
+	// An EVSE-less event can still report metadata, but meter values are not
+	// attributed to an invented connector; leave them unreported.
+	return out, nil
 }
 
 func nonnegativeID(v any) (string, bool) {

@@ -10,11 +10,16 @@
 | OCPP 2.0.1 | `ocpp2.0.1` | 按独立 2.0.1 Schema 校验并回执 | evseId + connectorId、connectorStatus | 数字数值、evseId、unitOfMeasure.multiplier |
 | OCPP 2.1 | `ocpp2.1` | 按独立 2.1 Schema 校验并回执 | evseId + connectorId、connectorStatus | 数字数值、evseId、unitOfMeasure.multiplier |
 
-这是四类消息的监测子集。三版本均处理标准 `[2,id,action,payload]` CALL，返回 `[3,id,result]` 或 `[4,id,error,description,details]`。没有宣称完整 OCPP 或 OCA 认证。2.1 新增 SEND(6)、CALLRESULTERROR(5)、NotifyEventStream、双向充电、DER、支付等不在范围内；本版只接受 CALL，其他帧关闭连接。未实现的 action 返回 NotImplemented。
+这是四类原有消息与新增的 2.x TransactionEvent 监测子集。三版本均处理标准 `[2,id,action,payload]` CALL，返回 `[3,id,result]` 或 `[4,id,error,description,details]`。没有宣称完整 OCPP 或 OCA 认证。2.1 新增 SEND(6)、CALLRESULTERROR(5)、NotifyEventStream、双向充电、DER、支付等不在范围内；本版只接受 CALL，其他帧关闭连接。未实现的 action 返回 NotImplemented。
 
 2.0.1 使用固定的 FINAL Schema，2.1 使用 Edition 1 Schema；并未验证后续全部勘误或 Edition 2。Schema 在编译时嵌入，不联网加载。
 
-本程序作为监测型 CSMS 接收充电桩主动上报，不能直接读取另一个 CSMS。它占用桩的 CSMS 连接；与既有 CSMS 共存需要另行实现该系统的官方数据 API 或转发。不会主动轮询桩、发 TriggerMessage、授权充电或处理交易。尤其 2.x TransactionEvent 内携带的表值不被采集；需要桩主动发送 MeterValues。
+本程序作为监测型 CSMS 接收充电桩主动上报，不能直接读取另一个 CSMS。它占用桩的 CSMS 连接；与既有 CSMS 共存需要另行实现该系统的官方数据 API 或转发。不会主动轮询桩、发 TriggerMessage、授权充电或进行交易结算。
+
+## OCPP 2.x TransactionEvent 新增监测
+2.0.1 FINAL 与 2.1 Edition 1 用对应请求／响应原始 JSON schema 验证。只记录最新观察到的一笔交易的元数据（ID、seqNo、event type、trigger reason、timestamp、chargingState、stoppedReason、timeSpentCharging、operationMode 及 offline 视版本/字段而定）。保留独立 `transaction/` 命名空间，不覆盖原有 MeterValues。含 EVSE 的 TransactionEvent 在该命名空间下解析表值和单位；未含 EVSE 的表值不归到虚构设备。相同交易以 seqNo 拒绝晚到的旧状态；不同交易以 source timestamp 比较。若新事件没有旧的可选字段，旧字段被清除。
+这是按桩的单条最近事件快照，不是每 EVSE 的并发交易状态库，也不是离线交易全量历史、账单或完整 CSMS。桥接器只给出 schema 合法的空 TransactionEventResponse，不提供 idToken 授权、账单计算或控制。idToken、costDetails、支付等不进入遥测字段。1.6 的 StartTransaction/StopTransaction 仍不支持（它们涉及服务器分配交易号和授权），其已有四类消息保持原行为。
+依据：[OCA OCPP 2.0.1 变更文档](https://openchargealliance.org/wp-content/uploads/2024/01/new_in_ocpp_201-v10.pdf)，新增 4 份 OCA schema 原始拷贝由 mobilityhouse/ocpp 2.1.0 提供，详见 schemas/NOTICE.md。新本地 WebSocket fixture 覆盖 2.0.1 和 2.1、旧事件过滤及缺失 EVSE，不代表真实桩互操作验收。
 
 ## 构建和离线运行
 

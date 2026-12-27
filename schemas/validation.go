@@ -31,7 +31,11 @@ func VersionDirectory(protocol string) string {
 func Compile() (map[string]*jsonschema.Schema, error) {
 	out := map[string]*jsonschema.Schema{}
 	for _, protocol := range []string{"ocpp1.6", "ocpp2.0.1", "ocpp2.1"} {
-		for _, action := range supportedActions {
+		actions := append([]string{}, supportedActions...)
+		if protocol != "ocpp1.6" {
+			actions = append(actions, "TransactionEvent")
+		}
+		for _, action := range actions {
 			for _, response := range []bool{false, true} {
 				name := action
 				if response {
