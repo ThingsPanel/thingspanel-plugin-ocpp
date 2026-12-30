@@ -67,6 +67,10 @@
       "sha256": "5d9dd91c4b28a5df8c948f82e1e9c2e000c9e1374e18a5565890ffdfa50f7a1d"
     },
     {
+      "path": "offline_runtime_test.go",
+      "sha256": "67496607f40bcd71ee758df3760abc445eab5dd698c525861550278283b527f3"
+    },
+    {
       "path": "plugin-catalog-entry.example.json",
       "sha256": "44268aa353b60e9bc40acd4ccd568b5cbf16a93d9c63f5f90467079d1b1c3e30"
     },
@@ -76,7 +80,7 @@
     },
     {
       "path": "runtime.go",
-      "sha256": "d2aff7117d5a7d630a9375aae779c51a6b12f57546a94e29c67d1054460ce313"
+      "sha256": "2c563fe0d05062b976ec97103a14601022f60cc6f101a0e92c2270c22f83f8a2"
     },
     {
       "path": "runtime_test.go",

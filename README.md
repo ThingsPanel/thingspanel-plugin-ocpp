@@ -119,7 +119,7 @@ connector/1/meter/Energy.Active.Import.Register/all/Outlet/Sample.Periodic/Wh/ti
 
 同一个维度只保留时间最新的一条，批次内乱序和跨 CALL 延迟均不会回滚值。无效数值、溢出、非法 ID、非法日期、版本错误字段、缺失必需字段会被拒绝，整条 CALL 不写入缓存。1.6 的 SignedData 不作明文数字解析，返回 PropertyConstraintViolation；2.x 带 signedMeterValue 的数字仍可监测，但不验证签名，不能作计费证明。
 
-断线保留最后数据并标 `connected=false`，本目录 runtime 对这种数据上报设备离线状态 0；WebSocket 未察觉的静默断连最长约为 max(3×heartbeat,60) 秒。重新 Boot 时清空上一会话测点，避免旧版本和旧读数混用。进程重启清空内存缓存，桩重新 Boot 后恢复发现；无历史数据库、重放队列或磁盘持久化。
+断线保留最后数据供桥接快照诊断，并标 `connected=false`；runtime 仅上报离线状态 0，不再重复发布缓存测量。在线状态与测量分别上报；每个绑定设备的测量维度按原始采样时间戳仅发送更新的记录，心跳或重连不会把同一旧测量写入新历史。去重水位保存在进程内，解绑或进程重启后不保留；首次选取的读数可能是缓存中的历史样本，其原时间戳仍保留。WebSocket 未察觉的静默断连最长约为 max(3×heartbeat,60) 秒。重新 Boot 时清空上一会话测点，避免旧版本和旧读数混用。进程重启清空内存缓存，桩重新 Boot 后恢复发现；无历史数据库、重放队列或磁盘持久化。
 
 ## 验证和限制
 
