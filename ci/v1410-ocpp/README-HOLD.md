@@ -7,3 +7,12 @@ Stock run reuses proven P079 scripts lab_api.py/prepare_stack.py/official_stock_
 Production candidate bridge/replay commands reused: one private fixture LAB-CP16, only ocpp1.6, independent random Basic and bearer; synthetic frames BootNotification, Heartbeat, StatusNotification, MeterValues (1250Wh/7200W then 5000W, no transactionId/control/authorization). Initial replay held, graceful station-only exit while bridge remains available and connected=false cached old meter, equal replay reconnect with same source timestamps, then newer measurement. Model algorithm unchanged. Owner API real lifecycle planned: missing secret pending, exact enabled/rootless/scoped env, wrong opt-out/copied/foreign forged binding no peer wire, authorized exact reference/opaque deterministic ID/normal bind, actual two fields current/history/online stable connected cache, offline flags0 and history stable, equal reconnect no duplicate meter, fresh sample, owner revoke quiet and ordinary disable. Whole-stock lifecycle unexecuted; platform history source-vs-arrival timestamp not assumed.
 
 Local safe checks: default HOLD and exact candidate source bytes, 3 fixture tests incl packet-counter parser, 6 peer fence tests (mock only), Python/Bash syntax. Native executable built from exact source (local only), loopback_test.py actual production bridge + replay on 127.0.0.1: first real WS four matching CALLRESULT with Accepted Boot, authenticated snapshot 1250Wh/7200W, station process exits while bridge alive and snapshot connected=false; equal timestamp reconnect with same cached values and second station exit; genuinely newer 5000W sample, bridge still alive. All passed; no real network/device, no platform stock run. Candidate source reviewed by root, no publication assertion.
+
+2.0.0 exact native AMD retest: run52678534900 artifact18210657230 is the
+only allowed archive. Native package build workflow pinned to its exact
+59deea6 head to prevent duplicate builds. Native archive and source closure
+verified before stock boot; no candidate or builder rebuild. Installed app
+and 74 license/notice/schema hashes checked by docker cp, exact UID65534:65534.
+The same archive runs synthetic bridge and replay as that UID with existing
+fixture-only permissions. Original egress fence and foreign, stale, current,
+history, online, revoke/disable gates unchanged. Default HOLD remains.

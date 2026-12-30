@@ -5,9 +5,10 @@ on:
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
+  actions: read
 jobs:
   stock:
-    if: github.event.pull_request.head.sha == '03ce674b4cf6858453352eaac058e7a8798c0614' && github.repository == 'ThingsPanel/thingspanel-plugin-ocpp' && github.event.pull_request.number == 2 && github.event.pull_request.draft == true && github.event.pull_request.head.ref == 'sam/tp819-ocpp-monitor-freshness' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.repository == 'ThingsPanel/thingspanel-plugin-ocpp' && github.event.pull_request.number == 2 && github.event.pull_request.draft == true && github.event.pull_request.head.ref == 'sam/tp819-ocpp-monitor-freshness' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
@@ -27,11 +28,24 @@ jobs:
           SRC="$RUNNER_TEMP/$TP819_PROJECT-source"
           test ! -e "$SRC"
           git init -q "$SRC"
-          git -C "$SRC" fetch --update-shallow --no-tags "$GITHUB_WORKSPACE" 62e3bb65462d29c5c035fc23e3ed4f007dcae930
+          git -C "$SRC" fetch --update-shallow --no-tags "$GITHUB_WORKSPACE" 5df27f36ff1925394ab67f7bd8db2d1144604028
           git -C "$SRC" checkout --detach FETCH_HEAD
-          test "$(git -C "$SRC" rev-parse HEAD)" = 62e3bb65462d29c5c035fc23e3ed4f007dcae930
-          test "$(git -C "$SRC" show -s --format=%T HEAD)" = 40fcb510de0e2665e6bcf9fbf77b827eac6e15dd
+          test "$(git -C "$SRC" rev-parse HEAD)" = 5df27f36ff1925394ab67f7bd8db2d1144604028
+          test "$(git -C "$SRC" show -s --format=%T HEAD)" = 292539f7e7e1f955e66733a6e09dddbbdfb5c8d4
           test -z "$(git -C "$SRC" status --porcelain)"
+      - name: Fetch exact reviewed native AMD64 artifact only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          dest="$RUNNER_TEMP/$TP819_PROJECT-native.zip"
+          test ! -e "$dest"
+          umask 077
+          gh api repos/ThingsPanel/thingspanel-plugin-ocpp/actions/artifacts/18210657230 --jq '.id == 18210657230 and .name == "OCPP-v200-amd64-52678534900-1" and .workflow_run.id == 52678534900 and .expired == false and .size_in_bytes == 4343103 and .digest == "sha256:b5ce2971be866f2478f959da45300320781c6f5a11bc154068c06f761cf1b6be"' | grep -Fx true
+          gh api repos/ThingsPanel/thingspanel-plugin-ocpp/actions/artifacts/18210657230/zip > "$dest"
+          printf '%s  %s\n' b5ce2971be866f2478f959da45300320781c6f5a11bc154068c06f761cf1b6be "$dest" | sha256sum -c -
       - name: Actual isolated synthetic owner lifecycle (no publication)
         shell: bash
         run: |

@@ -5,7 +5,7 @@ META={'OCPP_OWNER_TENANT_ID':False,'OCPP_OWNER_REFERENCE_SECRET':True,'OCPP_OWNE
 def digest(p):return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
 def checked(p):
  if p.get('state')!='REVIEWED_STOCK_CANDIDATE':raise ValueError('HOLD: OCPP Actions and exact isolated test require owner/root review')
- if p.get('candidate_commit')!='62e3bb65462d29c5c035fc23e3ed4f007dcae930' or p.get('candidate_tree')!='40fcb510de0e2665e6bcf9fbf77b827eac6e15dd' or p.get('fixture_ip')!='172.31.219.240' or p.get('fixture_port')!=9220:raise ValueError('wrong exact candidate or private peer')
+ if p.get('candidate_commit')!='5df27f36ff1925394ab67f7bd8db2d1144604028' or p.get('candidate_tree')!='292539f7e7e1f955e66733a6e09dddbbdfb5c8d4' or p.get('fixture_ip')!='172.31.219.240' or p.get('fixture_port')!=9220:raise ValueError('wrong exact candidate or private peer')
  for k in ('catalog_sha256','fixture_source_sha256','cli_sha256','contract_review_sha256'):
   if not re.fullmatch('[0-9a-f]{64}',p.get(k,'')):raise ValueError(k)
  return p
@@ -27,7 +27,7 @@ def local_files(p,source,review=None):
  for k,f in [('catalog_sha256','plugin-catalog-entry.example.json'),('fixture_source_sha256','testdata/ocpp16.jsonl'),('cli_sha256','cli.go')]:
   if digest(r/f)!=p[k]:raise ValueError('source hash '+k)
  c=json.loads((r/'plugin-catalog-entry.example.json').read_text())
- if c['id']!='ocpp' or c['kind']!='service' or c['platform']['service_identifier']!='ocpp' or c['identity']['token_env']!='TP_PLUGIN_RUNTIME_TOKEN' or c['platform']['service_plugin']['service_type']!=2:raise ValueError('service identity')
+ if c['id']!='ocpp' or c['version']!='2.0.0' or c['kind']!='service' or c['platform']['service_identifier']!='ocpp' or c['identity']['token_env']!='TP_PLUGIN_RUNTIME_TOKEN' or c['platform']['service_plugin']['service_type']!=2:raise ValueError('service identity')
  if set(c['env_user'])!=set(META):raise ValueError('owner fields')
  for k,secret in META.items():
   f=c['env_user'][k]

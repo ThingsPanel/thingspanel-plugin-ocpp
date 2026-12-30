@@ -1,9 +1,9 @@
 {
-  "candidate_commit": "62e3bb65462d29c5c035fc23e3ed4f007dcae930",
-  "candidate_tree": "40fcb510de0e2665e6bcf9fbf77b827eac6e15dd",
-  "catalog_sha256": "d59df1007689f66d3a2a570a47796ab12fe8e90dec56165536071f195aa05bf2",
+  "candidate_commit": "5df27f36ff1925394ab67f7bd8db2d1144604028",
+  "candidate_tree": "292539f7e7e1f955e66733a6e09dddbbdfb5c8d4",
+  "catalog_sha256": "ee71f917b1610bf11da327bea1edc99992abfc40b27831c13e9b7634d5d4599b",
   "cli_sha256": "d4907a1ebb21733a562e970ee1300e32ab42d97eedff8c15548c4cff04b85e9a",
-  "contract_review_sha256": "e5db3007726ec1025fde5e5a68ddd174c09b040fd4de1cd5ae34e292d3be71f7",
+  "contract_review_sha256": "04dd2c2cea6365d54c0cddba9422abb12ae4ecfde6074a4430caa217fb8ed63d",
   "fixture_ip": "172.31.219.240",
   "fixture_port": 9220,
   "fixture_source_sha256": "50fa22f279b51746eae5fda0e6198c65539dcb2ffa1d330bb45a05ceec9ff197",

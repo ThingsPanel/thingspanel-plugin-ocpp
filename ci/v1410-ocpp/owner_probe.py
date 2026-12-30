@@ -85,7 +85,7 @@ phase=sys.argv[1]
 if phase=='install':
  st={'owner':tenant_id(admin,credentials()['tenant']['email']),'ref':secrets.token_hex(32),'wrong':secrets.token_hex(32)};save_private(STATE,st)
  req=cfg(st);entry=[x for x in api('GET','/api/v1/plugin/catalog',admin) if x['id']=='ocpp'];assert len(entry)==1 and not entry[0].get('installation')
- assert set(entry[0]['fields'])==set(META)
+ assert set(entry[0]['fields'])==set(META) and entry[0]['version']=='2.0.0-lab.5df27f3'
  for k,v in META.items():assert entry[0]['fields'][k]['secret'] is v
  partial=dict(req);partial.pop('OCPP_OWNER_BRIDGE_TOKEN')
  row=api('POST','/api/v1/plugin/installs',admin,{'plugin_id':'ocpp','config':partial},headers={'Idempotency-Key':'tp819-ocpp-stock'})
@@ -95,7 +95,7 @@ if phase=='install':
   r=api('GET','/api/v1/plugin/installs/'+st['iid'],admin);redact(r,st);return r if r['state']=='enabled' and r['health']=='ok' else None
  row=wait(ready,300);assert set(row['secrets_set'])=={k for k,v in META.items() if v} and row['config']=={k:v for k,v in req.items() if not META[k]}
  led=json.loads(run('docker','exec','tp-agent-'+PROJECT,'cat','/run/agent/state/state.json.activation'));cid=led['instances']['ocpp']['container_id'];assert re.fullmatch('[0-9a-f]{64}',cid)
- x=json.loads(run('docker','inspect',cid))[0];assert x['State']['Running'] and x['Config']['User'] not in ('','0','0:0','root') and x['HostConfig']['ReadonlyRootfs'] and 'ALL' in x['HostConfig']['CapDrop'] and not x['Mounts']
+ x=json.loads(run('docker','inspect',cid))[0];assert x['State']['Running'] and x['Config']['User']=='65534:65534' and x['HostConfig']['ReadonlyRootfs'] and 'ALL' in x['HostConfig']['CapDrop'] and not x['Mounts']
  assert x['Image']==run('docker','image','inspect',PROJECT+'-ocpp:local','--format','{{.Id}}').strip()
  env=dict(v.split('=',1) for v in x['Config']['Env'] if '=' in v);assert all(env.get(k)==v for k,v in req.items())
  st['cid']=cid;save_private(STATE,st);gate('enabled exact image and scoped secret config')
