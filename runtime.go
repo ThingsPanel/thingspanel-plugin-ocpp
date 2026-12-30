@@ -4,130 +4,202 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log/slog"
-	"sort"
+	mqtt "github.com/eclipse/paho.mqtt.golang"
+	sdk "github.com/thingspanel/device-connector-sdk-go"
 	"strings"
 	"sync"
 	"time"
-
-	mqtt "github.com/eclipse/paho.mqtt.golang"
-	sdk "github.com/thingspanel/device-connector-sdk-go"
 )
 
 type handler struct {
-	info         sdk.ConnectorInfo
-	mu           sync.RWMutex
-	bound        map[string]map[string]any // platform device ID -> merged service and device config
-	tokens       map[string]string
-	clients      map[string]mqtt.Client
-	observations map[string]map[string]time.Time
-	reconcile    chan struct{}
+	info                             sdk.ConnectorInfo
+	owner                            ownerConfig
+	platform                         *sdk.PlatformClient
+	mu                               sync.Mutex
+	epoch                            uint64
+	cancel                           context.CancelFunc
+	current                          scope
+	readyUntil                       time.Time
+	denied                           bool
+	lastBoundAccess                  string
+	watermarkAccess, watermarkDevice string
+	observations                     map[string]time.Time
+	client                           mqtt.Client
+	reconcile                        chan struct{}
+	// Test-only injection; production uses the scoped device credentials.
+	connectOverride func(scope) mqtt.Client
 }
 
-func newHandler(info sdk.ConnectorInfo) *handler {
-	return &handler{info: info, bound: map[string]map[string]any{}, tokens: map[string]string{}, clients: map[string]mqtt.Client{}, observations: map[string]map[string]time.Time{}, reconcile: make(chan struct{}, 1)}
+func newHandler(info sdk.ConnectorInfo, owner ownerConfig) *handler {
+	return &handler{info: info, owner: owner, reconcile: make(chan struct{}, 1), observations: map[string]time.Time{}}
 }
-
 func (h *handler) FormConfigFor(ctx context.Context, req sdk.FormConfigRequest) (sdk.FormConfig, error) {
 	if req.FormType == "CFG" {
-		return sdk.FormConfig{Schema: map[string]any{
-			"type": "object", "title": "设备配置", "properties": map[string]any{},
-		}}, nil
+		return sdk.FormConfig{Schema: map[string]any{"type": "object", "properties": map[string]any{"remote_id": map[string]any{"type": "string"}, "device_number": map[string]any{"type": "string"}}, "required": []string{"remote_id", "device_number"}}}, nil
 	}
 	return h.FormConfig(ctx)
 }
-
 func (h *handler) RawFormDataFor(_ context.Context, req sdk.FormConfigRequest) (any, bool, error) {
 	if req.FormType == "VCRT" {
 		return map[string]any{}, true, nil
 	}
 	return nil, false, nil
 }
-
-func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (sdk.DeviceListResponse, error) {
-	var cfg map[string]any
-	if err := json.Unmarshal([]byte(req.Voucher), &cfg); err != nil {
-		return sdk.DeviceListResponse{}, fmt.Errorf("invalid access-point voucher: %w", err)
-	}
-	cfg, err := driverConfig(cfg)
-	if err != nil {
-		return sdk.DeviceListResponse{}, err
-	}
-	items, err := Discover(ctx, cfg)
-	if err != nil {
-		return sdk.DeviceListResponse{}, err
-	}
-	list := make([]sdk.DiscoveredDevice, 0, len(items))
-	seen := map[string]bool{}
-	for _, d := range items {
-		if d.ID == "" || seen[d.ID] {
-			return sdk.DeviceListResponse{}, fmt.Errorf("empty or duplicate remote id")
-		}
-		seen[d.ID] = true
-		list = append(list, sdk.DiscoveredDevice{DeviceName: d.Name, DeviceNumber: deviceNumber(value(cfg, "source_id"), d.ID), Description: d.Description, ProtocolConfig: marshal(map[string]any{"remote_id": d.ID})})
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].DeviceNumber < list[j].DeviceNumber })
-	page, size := req.Page, req.PageSize
-	if page < 1 {
-		page = 1
-	}
-	if size < 1 {
-		size = 10
-	}
-	if page-1 > len(list)/size {
-		return sdk.DeviceListResponse{Total: len(list), List: []sdk.DiscoveredDevice{}}, nil
-	}
-	start := (page - 1) * size
-	end := start + min(size, len(list)-start)
-	return sdk.DeviceListResponse{Total: len(list), List: list[start:end]}, nil
+func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
+	return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "OCPP 自有设备接入", "properties": map[string]any{"owner_reference": map[string]any{"type": "string", "title": "管理员提供的随机接入引用", "inputType": "password"}, "own_device_authorized": map[string]any{"type": "boolean", "title": "确认设备及私有 bridge 已授权", "default": false}}, "required": []string{"owner_reference", "own_device_authorized"}}, UISchema: map[string]any{"owner_reference": map[string]any{"ui:widget": "password"}}}, nil
 }
-
-func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error {
+func (h *handler) ListDevices(_ context.Context, req sdk.DeviceListRequest) (sdk.DeviceListResponse, error) {
+	if !h.owner.accepts(object(json.RawMessage(req.Voucher))) {
+		return sdk.DeviceListResponse{}, errors.New("invalid owner reference")
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.tokens[req.DeviceID] != req.AccessToken || !sameConfig(h.bound[req.DeviceID], req.DeviceConfig) {
-		if client := h.clients[req.DeviceID]; client != nil {
-			client.Disconnect(250)
-		}
-		delete(h.clients, req.DeviceID)
+	// Generic opaque cache, no owner identity, bridge address, bearer or dial.
+	if h.denied || h.current.access == "" || time.Now().After(h.readyUntil) {
+		return sdk.DeviceListResponse{List: []sdk.DiscoveredDevice{}}, nil
 	}
-	if !sameObservationSource(h.bound[req.DeviceID], req.DeviceConfig) {
-		delete(h.observations, req.DeviceID)
+	list := []sdk.DiscoveredDevice{}
+	if req.Page <= 1 {
+		list = append(list, sdk.DiscoveredDevice{DeviceName: "OCPP authorized station", DeviceNumber: h.owner.external, Description: "Authorized private OCPP monitoring", ProtocolConfig: marshal(map[string]string{"remote_id": h.owner.remote, "device_number": h.owner.external})})
 	}
-	h.bound[req.DeviceID] = clone(req.DeviceConfig)
-	h.tokens[req.DeviceID] = req.AccessToken
-	return nil
+	return sdk.DeviceListResponse{Total: 1, List: list}, nil
 }
-func (h *handler) OnConfigUpdate(_ context.Context, req sdk.ConfigUpdateRequest) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if !sameObservationSource(h.bound[req.DeviceID], req.DeviceConfig) {
-		delete(h.observations, req.DeviceID)
-	}
-	h.bound[req.DeviceID] = clone(req.DeviceConfig)
-	return nil
-}
-func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	delete(h.observations, req.DeviceID)
-	delete(h.bound, req.DeviceID)
-	delete(h.tokens, req.DeviceID)
-	if c := h.clients[req.DeviceID]; c != nil {
-		c.Disconnect(250)
-	}
-	delete(h.clients, req.DeviceID)
-	return nil
-}
-func (h *handler) OnEvent(context.Context, sdk.EventNotification) error {
+func (h *handler) hint() {
+	h.invalidate()
 	select {
 	case h.reconcile <- struct{}{}:
 	default:
 	}
+}
+func (h *handler) OnDeviceAdd(context.Context, sdk.DeviceAddRequest) error { h.hint(); return nil }
+func (h *handler) OnConfigUpdate(context.Context, sdk.ConfigUpdateRequest) error {
+	h.hint()
 	return nil
 }
-
+func (h *handler) OnDeviceDelete(context.Context, sdk.DeviceDeleteRequest) error {
+	h.hint()
+	return nil
+}
+func (h *handler) OnEvent(context.Context, sdk.EventNotification) error { h.hint(); return nil }
+func (h *handler) clearLocked() {
+	h.current = scope{}
+	h.readyUntil = time.Time{}
+	if h.client != nil {
+		h.client.Disconnect(0)
+		h.client = nil
+	}
+}
+func (h *handler) clear(epoch uint64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.epoch == epoch {
+		h.clearLocked()
+	}
+}
+func (h *handler) invalidate() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.epoch++
+	if h.cancel != nil {
+		h.cancel()
+	}
+	h.clearLocked()
+}
+func (h *handler) currentLocked(ctx context.Context, epoch uint64, s scope, c mqtt.Client) bool {
+	return ctx.Err() == nil && h.epoch == epoch && !h.denied && h.current == s && h.client == c
+}
+func (h *handler) connect(ctx context.Context, epoch uint64, s scope) mqtt.Client {
+	h.mu.Lock()
+	c := h.client
+	h.mu.Unlock()
+	if c != nil && c.IsConnected() {
+		return c
+	}
+	if h.info.MQTTBroker == "" || !h.authorized(ctx, epoch, s) {
+		return nil
+	}
+	if h.connectOverride != nil {
+		c = h.connectOverride(s)
+	} else {
+		opts := mqtt.NewClientOptions().AddBroker(h.info.MQTTBroker).SetClientID("ocpp-" + s.id).SetUsername(s.token).SetPassword(s.password).SetConnectTimeout(5 * time.Second).SetAutoReconnect(false)
+		c = mqtt.NewClient(opts)
+		t := c.Connect()
+		if !t.WaitTimeout(5*time.Second) || t.Error() != nil {
+			c.Disconnect(0)
+			return nil
+		}
+	}
+	if c == nil {
+		return nil
+	}
+	if !h.authorized(ctx, epoch, s) {
+		c.Disconnect(0)
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if ctx.Err() != nil || h.epoch != epoch || h.denied || h.current != s {
+		c.Disconnect(0)
+		return nil
+	}
+	if h.client != nil && h.client != c {
+		h.client.Disconnect(0)
+	}
+	h.client = c
+	return c
+}
+func (h *handler) send(ctx context.Context, epoch uint64, s scope, c mqtt.Client, topic string, value []byte) bool {
+	if !h.authorized(ctx, epoch, s) {
+		return false
+	}
+	h.mu.Lock()
+	if !h.currentLocked(ctx, epoch, s, c) {
+		h.mu.Unlock()
+		return false
+	}
+	h.mu.Unlock()
+	t := c.Publish(topic, 0, false, value)
+	return t.WaitTimeout(5*time.Second) && t.Error() == nil
+}
+func (h *handler) publishOwner(ctx context.Context, epoch uint64, s scope, data map[string]any) {
+	connected, ok := data["connected"].(bool)
+	if !ok {
+		return
+	}
+	c := h.connect(ctx, epoch, s)
+	if c == nil {
+		return
+	}
+	if !connected {
+		h.send(ctx, epoch, s, c, "devices/status/"+s.id, []byte("0"))
+		return
+	}
+	h.mu.Lock()
+	if !h.currentLocked(ctx, epoch, s, c) {
+		h.mu.Unlock()
+		return
+	}
+	events, advance := freshObservation(data, h.observations)
+	h.mu.Unlock()
+	if len(events) > 0 {
+		if payload, e := json.Marshal(events); e == nil && h.send(ctx, epoch, s, c, "devices/telemetry", payload) && h.authorized(ctx, epoch, s) {
+			h.mu.Lock()
+			if h.currentLocked(ctx, epoch, s, c) {
+				for k, v := range advance {
+					if v.After(h.observations[k]) {
+						h.observations[k] = v
+					}
+				}
+			}
+			h.mu.Unlock()
+		}
+	}
+	// Status remains independent, but requires a fresh owner scope after any
+	// slow telemetry publication. Broker authorization remains non-atomic.
+	h.send(ctx, epoch, s, c, "devices/status/"+s.id, []byte("1"))
+}
 func value(m map[string]any, k string) string {
 	if m == nil {
 		return ""
@@ -149,170 +221,6 @@ func deviceNumber(source, id string) string {
 }
 
 type Device struct{ ID, Name, Description string }
-
-func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
-	s := Schema()
-	for k, raw := range s["properties"].(map[string]any) {
-		p, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		lower := strings.ToLower(k)
-		if p["format"] == "password" || strings.Contains(lower, "password") || strings.HasSuffix(lower, "token") || strings.HasSuffix(lower, "api_key") {
-			p["inputType"] = "password"
-		}
-	}
-	s["properties"].(map[string]any)["source_id"] = map[string]any{"type": "string", "title": "接入点唯一编号（不同来源请填不同值，绑定后保持固定）"}
-	return sdk.FormConfig{Schema: s}, nil
-}
-func (h *handler) snapshot() (map[string]map[string]any, map[string]string) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	cfg := map[string]map[string]any{}
-	tok := map[string]string{}
-	for id, c := range h.bound {
-		cfg[id] = clone(c)
-		tok[id] = h.tokens[id]
-	}
-	return cfg, tok
-}
-
-func (h *handler) runTelemetry(ctx context.Context) {
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			h.mu.Lock()
-			for _, c := range h.clients {
-				c.Disconnect(250)
-			}
-			h.mu.Unlock()
-			return
-		case <-ticker.C:
-			h.publishTelemetry(ctx)
-		}
-	}
-}
-
-func (h *handler) publishTelemetry(ctx context.Context) {
-	if h.info.MQTTBroker == "" {
-		return
-	}
-	configs, tokens := h.snapshot()
-	groups, sources := groupSources(configs)
-	for key, ids := range groups {
-		if ctx.Err() != nil {
-			return
-		}
-		call, cancel := context.WithTimeout(ctx, 15*time.Second)
-		cfg, err := driverConfig(sources[key])
-		if err != nil {
-			cancel()
-			continue
-		}
-		readings, err := Collect(call, cfg)
-		cancel()
-		if err != nil {
-			slog.Warn("collection failed", "driver", "ocpp", "count", len(ids))
-			continue
-		}
-		for _, deviceID := range ids {
-			data := readings[value(configs[deviceID], "remote_id")]
-			if len(data) == 0 {
-				continue
-			}
-			h.mu.RLock()
-			valid := ctx.Err() == nil && h.bound[deviceID] != nil && sameConfig(h.bound[deviceID], configs[deviceID]) && h.tokens[deviceID] == tokens[deviceID]
-			h.mu.RUnlock()
-			if !valid {
-				continue
-			}
-			m := h.mqttClient(deviceID, tokens[deviceID])
-			if m == nil {
-				continue
-			}
-			connected, ok := data["connected"].(bool)
-			if !ok {
-				continue
-			}
-			// A disconnected station may remain in the diagnostic snapshot.
-			// Do not submit its last measurement again as new history.
-			if !connected {
-				if !h.publicationCurrent(ctx, deviceID, configs[deviceID], tokens[deviceID], m) {
-					continue
-				}
-				st := m.Publish("devices/status/"+deviceID, 0, false, []byte("0"))
-				st.WaitTimeout(5 * time.Second)
-				continue
-			}
-			h.mu.RLock()
-			current := h.publicationCurrentLocked(ctx, deviceID, configs[deviceID], tokens[deviceID], m)
-			last := h.observations[deviceID]
-			events, advance := freshObservation(data, last)
-			h.mu.RUnlock()
-			if !current {
-				continue
-			}
-			if len(events) > 0 {
-				if payload, err := json.Marshal(events); err == nil {
-					if !h.publicationCurrent(ctx, deviceID, configs[deviceID], tokens[deviceID], m) {
-						continue
-					}
-					t := m.Publish("devices/telemetry", 0, false, payload)
-					if t.WaitTimeout(5*time.Second) && t.Error() == nil {
-						h.mu.Lock()
-						if h.publicationCurrentLocked(ctx, deviceID, configs[deviceID], tokens[deviceID], m) {
-							if h.observations[deviceID] == nil {
-								h.observations[deviceID] = map[string]time.Time{}
-							}
-							for k, v := range advance {
-								if v.After(h.observations[deviceID][k]) {
-									h.observations[deviceID][k] = v
-								}
-							}
-						}
-						h.mu.Unlock()
-					}
-				}
-			}
-			// A healthy connection can send a heartbeat without a new read.
-			// Status is independent of meter data and never fabricates a sample.
-			if !h.publicationCurrent(ctx, deviceID, configs[deviceID], tokens[deviceID], m) {
-				continue
-			}
-			st := m.Publish("devices/status/"+deviceID, 0, false, []byte("1"))
-			st.WaitTimeout(5 * time.Second)
-		}
-	}
-
-}
-
-// Recheck immediately before each non-atomic MQTT publication; the broker's
-// own authority remains the final gate for changes after this local check.
-func (h *handler) publicationCurrent(ctx context.Context, id string, cfg map[string]any, token string, client mqtt.Client) bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.publicationCurrentLocked(ctx, id, cfg, token, client)
-}
-func (h *handler) publicationCurrentLocked(ctx context.Context, id string, cfg map[string]any, token string, client mqtt.Client) bool {
-	return ctx.Err() == nil && token != "" && client != nil && h.bound[id] != nil &&
-		h.tokens[id] == token && h.clients[id] == client && sameConfig(h.bound[id], cfg)
-}
-
-// Watermarks belong to a particular bound station/source. Token rotation and
-// reconnect do not erase them; an intentional different source does.
-func sameObservationSource(a, b map[string]any) bool {
-	if a == nil || b == nil {
-		return false
-	}
-	for _, k := range []string{"source_id", "bridge_url", "remote_id", "_tp_scope"} {
-		if value(a, k) != value(b, k) {
-			return false
-		}
-	}
-	return true
-}
 
 func freshObservation(data map[string]any, last map[string]time.Time) (map[string]any, map[string]time.Time) {
 	out := map[string]any{}
@@ -380,46 +288,4 @@ func freshObservation(data map[string]any, last map[string]time.Time) (map[strin
 		}
 	}
 	return out, advance
-}
-
-func (h *handler) mqttClient(deviceID, token string) mqtt.Client {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if token == "" || h.tokens[deviceID] != token {
-		return nil
-	}
-	if client := h.clients[deviceID]; client != nil {
-		if client.IsConnected() {
-			return client
-		}
-		client.Disconnect(250)
-		delete(h.clients, deviceID)
-	}
-	opts := mqtt.NewClientOptions().AddBroker(h.info.MQTTBroker).SetClientID("ocpp-" + deviceID).SetUsername(token).SetConnectTimeout(5 * time.Second).SetAutoReconnect(false)
-	if pass, ok := h.bound[deviceID]["_tp_password"].(string); ok && pass != "" {
-		opts.SetPassword(pass)
-	}
-	c := mqtt.NewClient(opts)
-	t := c.Connect()
-	if !t.WaitTimeout(6*time.Second) || t.Error() != nil {
-		return nil
-	}
-	h.clients[deviceID] = c
-	return c
-}
-
-func groupSources(configs map[string]map[string]any) (map[string][]string, map[string]map[string]any) {
-	groups := map[string][]string{}
-	sources := map[string]map[string]any{}
-	for id, cfg := range configs {
-		source := clone(cfg)
-		delete(source, "device_number")
-		delete(source, "remote_id")
-		delete(source, "_tp_password")
-		key := marshal(source)
-		delete(source, "_tp_scope")
-		groups[key] = append(groups[key], id)
-		sources[key] = source
-	}
-	return groups, sources
 }

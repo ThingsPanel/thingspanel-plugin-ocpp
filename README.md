@@ -1,6 +1,6 @@
 # ThingsPanel OCPP 监测插件
 
-充电桩通过真实 OCPP WebSocket 接入本目录自带 bridge；ThingsPanel 服务接入点填写 bridge 地址和只读令牌，即可发现桩、绑定设备并采集监测数据。一个二进制支持 SDK 插件、OCPP bridge、离线回放三种运行方式。
+充电桩通过真实 OCPP WebSocket 接入本目录自带 bridge；每个 ThingsPanel 插件实例只接入一台已获授权的桩及其专属私有 bridge。管理员配置地址和只读令牌，租户仅填写随机引用与授权确认，发现与绑定后采集监测数据。一个二进制支持 SDK 插件、OCPP bridge、离线回放三种运行方式。
 
 ## 已实现范围
 
@@ -71,35 +71,25 @@ export OCPP_SNAPSHOT_TOKEN="$(openssl rand -hex 24)"
 
 本版身份限定为 1–48 位 ASCII 字母、数字及 `_.@|+-`，`|` 在 URL 中写 `%7C`。这是标准身份字符范围的子集。连接认证在 Upgrade 前检查；未知桩 404，密码错误 401，同身份并发连接 409。未协商到允许的子协议时，按 Part 4 完成无子协议的升级后立即关闭。密码/快照令牌至少 16 字符，密码允许任意非空字符组合，凭据通过环境变量和文件读取，不在日志输出。凭据变更需重启 bridge。
 
-## ThingsPanel 配置和安装
+## ThingsPanel 配置和安装（本地安全候选）
 
-1. 先运行上述 bridge，并让桩完成 Accepted BootNotification。
-2. 使用 `device-connector.yaml` 和 `plugin-catalog-entry.example.json` 安装 SDK 插件实例；默认启动方式仍是 `./ocpp`，需要平台注入托管运行身份。开发环境启动示例见下方。目录中的镜像地址和 image_id 是占位符，发布时必须填入真实构建结果。
-3. 新建服务接入点，填写下列内容。`source_id` 由本目录已有 runtime 加入表单，绑定后保持固定。
+1. 操作员为一个已授权的桩部署独立的私有 bridge；该 bridge 的凭据文件只配置这一台桩。快照令牌是全 bridge 权限而非逐桩授权，禁止与其他租户共用。插件仅接受完整快照恰好一台且标识和协议都匹配；额外或错误桩使整次采集失败，不只过滤其数据。快照无法证明尚未启动的额外配置，故专属 bridge 的凭据文件是部署前提。
+2. 通过当前候选安装定义的受控运行时配置以下必填参数，不使用默认密码，不输入真实凭据至脚本或日志。私有地址必须是字面 IP 和明确端口（RFC1918 或 ULA），不接受 DNS、代理、重定向、公开 IP、路径、查询、用户名密码或回环地址。HTTPS 使用正常证书验证。托管 SDK 身份由平台注入。
 
-```json
-{
-  "source_id": "parking-a",
-  "bridge_url": "http://127.0.0.1:9220",
-  "api_token": "offline-snapshot-token"
-}
-```
+| 参数 | 含义 |
+|---|---|
+| OCPP_OWNER_TENANT_ID | 唯一授权 ThingsPanel 租户 |
+| OCPP_OWNER_REFERENCE_SECRET | 管理员生成 32 字节随机引用（64 位小写 hex，作为 secret）；与 bridge 令牌不同 |
+| OCPP_OWNER_SOURCE_ID | 专属 bridge 的稳定来源 ID |
+| OCPP_OWNER_STATION_ID | 唯一获准桩身份（secret） |
+| OCPP_OWNER_PROTOCOL | 精确协议 ocpp1.6、ocpp2.0.1 或 ocpp2.1 |
+| OCPP_OWNER_BRIDGE_ORIGIN | 私有字面 IP/port origin（secret） |
+| OCPP_OWNER_BRIDGE_TOKEN | 独立 bridge 的快照 bearer（secret） |
 
-`bridge_url` 只接受 http(s) origin，不带路径、查询或用户信息；使用本程序提供的固定只读快照 API。容器部署时填 bridge 的容器地址，例如 `http://ocpp-bridge:9220`，不要填插件容器自己的 localhost。不同租户应使用独立 bridge 及独立令牌；当前一个快照令牌可读取该 bridge 的全部桩，不提供桥内多租户隔离。
+3. 租户接入点 voucher 只包含 owner_reference 和 own_device_authorized（true）。不允许填写 bridge URL、快照令牌、其他桩或额外字段。SDK 列表与桥接快照读取均重新核验授权；回调不访问 bridge、不修改授权，仅用于通知后台刷新缓存。发现仅返回通用名称和稳定 opaque remote_id/device_number，不泄露桩身份、地址或令牌。绑定后仅对真实当前租户、access、opaque identity 和设备凭据均一致的活动设备采集；失效或异常清除缓存，不继续使用旧授权。解绑后旧接入点不再被主动发现；需要重新绑定时使用新的已授权接入点。
+4. 旧版 bridge_url/api_token/source_id voucher 不兼容此安全候选。迁移前停止旧插件、核验原桥接服务是否只有一个明确授权站点、轮换独立快照令牌、配置专属 owner runtime secret，并通过正常 owner API 新建/绑定接入点。旧 voucher 中的令牌可能曾进入存储/日志，不要复用。稳定外部编号由来源 ID 与桩身份派生；新协议配置 remote_id 使用同一 opaque 编号，而非旧明文桩身份。不能直接修改数据库制造绑定。
 
-4. 设备列表中的每一项代表一台桩；稳定 ID 就是 OCPP URL 中的桩身份，重连或协议切换不改变 ID。Discover 和 Collect 都使用同一份接入点配置，不要求 remote_id。绑定后 runtime/SDK 按 remote_id 关联设备，负责对账、设备 MQTT 凭据及遥测上报。
-
-```sh
-# 这些值由真实平台安装流程提供，示例不会向外部平台部署。
-export CONNECTOR_SERVICE_IDENTIFIER=ocpp
-export CONNECTOR_INSTANCE_ID=ocpp-1
-export THINGSPANEL_BACKEND_URL=http://backend:9999
-export TP_PLUGIN_RUNTIME_TOKEN='<managed-runtime-token>'
-export TP_MQTT_BROKER=tcp://mqtt:1883
-./ocpp
-```
-
-插件运行占 9001 端口，bridge 默认 9220。可运行两个本机进程或同一镜像的两个容器。镜像内 bridge 启动参数为 `bridge -listen 0.0.0.0:9220 -stations /config/stations.json`，需要额外挂载凭据文件并注入 OCPP_SNAPSHOT_TOKEN；SDK 插件容器保留默认参数。当前安装清单仅描述 SDK 容器，不会自动创建 bridge。已有 Dockerfile 可用 `docker build -t thingspanel-ocpp:local .` 构建，容器和安装器实际启动仍待环境验收。
+插件使用 9001 端口；bridge 独立部署，默认 9220。现有 bridge/replay CLI 和离线通用协议模拟器不变，不会自动变更桩的 CSMS 或重配置设备。示例目录镜像及 image_id 仍为占位，正式发布需要单独构建、签名及平台验证。该候选仅验证本地模拟授权链，不宣称 stock 平台/真机验收或 OCA 认证。
 
 ## 遥测字段和时间语义
 
@@ -138,7 +128,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null .
 
 ## 本地真实平台验收队列
 
-本目录现已提供 `cmd/labsim/` Go 模拟器和 `live/case.json`，用于总控统一跑本机 ThingsPanel 安装、发现、绑定和数据读回。模拟器包含同一生产 OCPP bridge，三版本充电桩通过真实 WebSocket 连入并持续发送表值；插件主动访问 `http://sim-ocpp:9220`。启动及限制见 live/NOTES.md（来源基线未附 `live/NOTES.md`，本轮未据此认定验收）。排队就绪和本地协议测试不等于平台验收，平台结果以总控写入文件为准。
+本目录现已提供 `cmd/labsim/` Go 模拟器和 `live/case.json`，用于总控统一跑本机 ThingsPanel 安装、发现、绑定和数据读回。模拟器包含同一生产 OCPP bridge，三版本充电桩通过真实 WebSocket 连入并持续发送表值；该通用多桩模拟器用于离线驱动回归，不符合本候选的专属单桩 owner gate；后续实际平台验收须用单桩 bridge 与 operator 私有字面 IP。启动及限制见 live/NOTES.md（来源基线未附 `live/NOTES.md`，本轮未据此认定验收）。排队就绪和本地协议测试不等于平台验收，平台结果以总控写入文件为准。
 
 ## Source and validation scope
 

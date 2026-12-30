@@ -44,14 +44,19 @@ func Collect(ctx context.Context, cfg map[string]any) (map[string]map[string]any
 	}
 	out := make(map[string]map[string]any, len(s.Stations))
 	for _, st := range s.Stations {
-		data := clone(st.Telemetry)
-		data["ocpp_version"] = st.Protocol
-		data["connected"] = st.Connected
-		data["last_seen"] = st.LastSeen.UTC().Format(time.RFC3339Nano)
-		data["age_seconds"] = max(0, time.Since(st.LastSeen).Seconds())
+		data := stationData(st)
 		out[st.ID] = data
 	}
 	return out, nil
+}
+
+func stationData(st stationSnapshot) map[string]any {
+	data := clone(st.Telemetry)
+	data["ocpp_version"] = st.Protocol
+	data["connected"] = st.Connected
+	data["last_seen"] = st.LastSeen.UTC().Format(time.RFC3339Nano)
+	data["age_seconds"] = max(0, time.Since(st.LastSeen).Seconds())
+	return data
 }
 
 func readSnapshot(ctx context.Context, cfg map[string]any) (snapshot, error) {
@@ -70,7 +75,9 @@ func readSnapshot(ctx context.Context, cfg map[string]any) (snapshot, error) {
 		return out, fmt.Errorf("invalid snapshot request")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
 		return out, fmt.Errorf("OCPP bridge request failed (check address, TLS, or timeout)")

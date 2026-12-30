@@ -64,13 +64,9 @@ func (m *monitorMQTT) Publish(topic string, _ byte, _ bool, payload interface{})
 func TestOCPP16MonitoringDoesNotRepublishCachedReadings(t *testing.T) {
 	_, srv, cfg := testBridge(t)
 	ctx := context.Background()
-	h := newHandler(sdk.ConnectorInfo{ServiceIdentifier: "ocpp", MQTTBroker: "synthetic-mock-only"})
-	cfg["remote_id"] = "CP16"
-	if e := h.OnDeviceAdd(ctx, sdk.DeviceAddRequest{DeviceID: "dev-fixture", DeviceConfig: cfg, AccessToken: "fixture-only"}); e != nil {
-		t.Fatal(e)
-	}
 	recorder := &monitorMQTT{}
-	h.clients["dev-fixture"] = recorder
+	lab := newOwnerLab(t, cfg, recorder)
+	h := lab.h
 	c := dialTest(t, srv, "CP16", "ocpp1.6")
 	boot := func() {
 		r := exchange(t, c, []any{2, "boot", "BootNotification", map[string]any{"chargePointVendor": "SyntheticFixture", "chargePointModel": "Generic1.6J"}})
@@ -93,7 +89,7 @@ func TestOCPP16MonitoringDoesNotRepublishCachedReadings(t *testing.T) {
 	assert := func(status string, want *float64) {
 		t.Helper()
 		recorder.sent = nil
-		h.publishTelemetry(ctx)
+		h.reconcileAndPoll(ctx)
 		statuses, measurements := 0, 0
 		for _, p := range recorder.sent {
 			switch {
@@ -193,13 +189,9 @@ func TestOCPP16MonitoringDoesNotRepublishCachedReadings(t *testing.T) {
 func TestOCPP16OfflineSnapshotPublishesOnlyStatus(t *testing.T) {
 	_, srv, cfg := testBridge(t)
 	ctx := context.Background()
-	h := newHandler(sdk.ConnectorInfo{ServiceIdentifier: "ocpp", MQTTBroker: "synthetic-mock-only"})
-	cfg["remote_id"] = "CP16"
-	if e := h.OnDeviceAdd(ctx, sdk.DeviceAddRequest{DeviceID: "dev-fixture", DeviceConfig: cfg, AccessToken: "fixture-only"}); e != nil {
-		t.Fatal(e)
-	}
 	recorder := &monitorMQTT{}
-	h.clients["dev-fixture"] = recorder
+	lab := newOwnerLab(t, cfg, recorder)
+	h := lab.h
 	c := dialTest(t, srv, "CP16", "ocpp1.6")
 	for _, frame := range []any{
 		[]any{2, "boot", "BootNotification", map[string]any{"chargePointVendor": "SyntheticFixture", "chargePointModel": "Generic1.6J"}},
@@ -224,7 +216,7 @@ func TestOCPP16OfflineSnapshotPublishesOnlyStatus(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	h.publishTelemetry(ctx)
+	h.reconcileAndPoll(ctx)
 	if len(recorder.sent) != 1 || recorder.sent[0].topic != "devices/status/dev-fixture" || string(recorder.sent[0].data) != "0" {
 		t.Fatalf("offline publication must be status-only, got %v", recorder.sent)
 	}
@@ -243,13 +235,9 @@ func TestOCPP16FreshPerDimensionAndFailedPublishRetry(t *testing.T) {
 	}
 	_, srv, cfg := testBridge(t)
 	ctx := context.Background()
-	cfg["remote_id"] = "CP16"
-	h := newHandler(sdk.ConnectorInfo{ServiceIdentifier: "ocpp", MQTTBroker: "synthetic-mock-only"})
-	if e := h.OnDeviceAdd(ctx, sdk.DeviceAddRequest{DeviceID: "dev-fixture", DeviceConfig: cfg, AccessToken: "fixture-only"}); e != nil {
-		t.Fatal(e)
-	}
 	recorder := &monitorMQTT{failTelemetry: true}
-	h.clients["dev-fixture"] = recorder
+	lab := newOwnerLab(t, cfg, recorder)
+	h := lab.h
 	c := dialTest(t, srv, "CP16", "ocpp1.6")
 	for _, frame := range []any{
 		[]any{2, "boot", "BootNotification", map[string]any{"chargePointVendor": "SyntheticFixture", "chargePointModel": "Generic1.6J"}},
@@ -259,18 +247,18 @@ func TestOCPP16FreshPerDimensionAndFailedPublishRetry(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
-	h.publishTelemetry(ctx)
-	if len(h.observations["dev-fixture"]) != 0 || len(recorder.sent) != 2 || recorder.sent[1].topic != "devices/status/dev-fixture" {
+	h.reconcileAndPoll(ctx)
+	if len(h.observations) != 0 || len(recorder.sent) != 2 || recorder.sent[1].topic != "devices/status/dev-fixture" {
 		t.Fatal("failed sample advanced watermark or lost independent status")
 	}
 	recorder.failTelemetry = false
 	recorder.sent = nil
-	h.publishTelemetry(ctx)
-	if len(h.observations["dev-fixture"]) != 1 || len(recorder.sent) != 2 {
+	h.reconcileAndPoll(ctx)
+	if len(h.observations) != 1 || len(recorder.sent) != 2 {
 		t.Fatal("failed sample was not retried")
 	}
 	recorder.sent = nil
-	h.publishTelemetry(ctx)
+	h.reconcileAndPoll(ctx)
 	if len(recorder.sent) != 1 || recorder.sent[0].topic != "devices/status/dev-fixture" {
 		t.Fatal("confirmed sample replayed")
 	}
@@ -282,13 +270,9 @@ func TestOCPP16BindingOrContextChangeDuringPublication(t *testing.T) {
 			_, srv, cfg := testBridge(t)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			cfg["remote_id"] = "CP16"
-			h := newHandler(sdk.ConnectorInfo{ServiceIdentifier: "ocpp", MQTTBroker: "synthetic-mock-only"})
-			if e := h.OnDeviceAdd(ctx, sdk.DeviceAddRequest{DeviceID: "dev-fixture", DeviceConfig: cfg, AccessToken: "fixture-only"}); e != nil {
-				t.Fatal(e)
-			}
 			recorder := &monitorMQTT{}
-			h.clients["dev-fixture"] = recorder
+			lab := newOwnerLab(t, cfg, recorder)
+			h := lab.h
 			c := dialTest(t, srv, "CP16", "ocpp1.6")
 			for _, frame := range []any{
 				[]any{2, "boot", "BootNotification", map[string]any{"chargePointVendor": "SyntheticFixture", "chargePointModel": "Generic1.6J"}},
@@ -321,14 +305,17 @@ func TestOCPP16BindingOrContextChangeDuringPublication(t *testing.T) {
 				recorder.onTelemetryWait = func() {
 					switch mode {
 					case "unbind after telemetry":
+						lab.set(false, "")
 						if e := h.OnDeviceDelete(ctx, sdk.DeviceDeleteRequest{DeviceID: "dev-fixture"}); e != nil {
 							t.Fatal(e)
 						}
 					case "rotate after telemetry":
+						lab.set(true, "rotated-fixture")
 						if e := h.OnDeviceAdd(ctx, sdk.DeviceAddRequest{DeviceID: "dev-fixture", DeviceConfig: cfg, AccessToken: "rotated-fixture"}); e != nil {
 							t.Fatal(e)
 						}
 					case "config change after telemetry":
+						lab.set(false, "")
 						changed := clone(cfg)
 						changed["remote_id"] = "other"
 						if e := h.OnConfigUpdate(ctx, sdk.ConfigUpdateRequest{DeviceID: "dev-fixture", DeviceConfig: changed}); e != nil {
@@ -339,7 +326,7 @@ func TestOCPP16BindingOrContextChangeDuringPublication(t *testing.T) {
 					}
 				}
 			}
-			h.publishTelemetry(ctx)
+			h.reconcileAndPoll(ctx)
 			if strings.HasPrefix(mode, "cancel before") {
 				if len(recorder.sent) != 0 {
 					t.Fatal("published after context canceled")
@@ -349,7 +336,7 @@ func TestOCPP16BindingOrContextChangeDuringPublication(t *testing.T) {
 					t.Fatal("unexpected status after binding/cancellation change")
 				}
 			}
-			if len(h.observations["dev-fixture"]) != 0 {
+			if len(h.observations) != 0 {
 				t.Fatal("stale or canceled sample advanced watermark")
 			}
 		})

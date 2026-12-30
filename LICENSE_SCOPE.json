@@ -32,7 +32,7 @@
     },
     {
       "path": "driver.go",
-      "sha256": "436fca011a1cef56e18819d68175b1019c9aab72cf9894e553722b270b508954"
+      "sha256": "27febb7abd7670eae46603429221f6f9c3dcefe70cb7070182ac79f54d69fc31"
     },
     {
       "path": "driver_test.go",
@@ -64,27 +64,31 @@
     },
     {
       "path": "main.go",
-      "sha256": "5d9dd91c4b28a5df8c948f82e1e9c2e000c9e1374e18a5565890ffdfa50f7a1d"
+      "sha256": "9e130732edfefc4c5bd8be0d8e5e4b3f6ecbd58e983f3f36fe739dd2b134d3e4"
     },
     {
       "path": "offline_runtime_test.go",
-      "sha256": "67496607f40bcd71ee758df3760abc445eab5dd698c525861550278283b527f3"
+      "sha256": "0627040ca2a56fbc531f6ee85de443fd7852afce4bde54d03c231e8d513a24dd"
+    },
+    {
+      "path": "owner.go",
+      "sha256": "f04d4381aa89233ab18b373d1744b497fc3ab8656c904cf3fad59a55bf61914e"
     },
     {
       "path": "plugin-catalog-entry.example.json",
-      "sha256": "44268aa353b60e9bc40acd4ccd568b5cbf16a93d9c63f5f90467079d1b1c3e30"
+      "sha256": "d59df1007689f66d3a2a570a47796ab12fe8e90dec56165536071f195aa05bf2"
     },
     {
       "path": "reconcile.go",
-      "sha256": "6f81cb5fd89ace8c2fdccfd37ffd5c591853981fa26053f7ae0cc1db796a5843"
+      "sha256": "7b9bd4b86f2a1bdc304fdae94b4d36028c9902c4073d11c28e90ad2d7698f0fb"
     },
     {
       "path": "runtime.go",
-      "sha256": "2c563fe0d05062b976ec97103a14601022f60cc6f101a0e92c2270c22f83f8a2"
+      "sha256": "b35751c380e5087ae49acb5e9aed3b71df259f0addcf183e02eb409b8ad5848a"
     },
     {
       "path": "runtime_test.go",
-      "sha256": "dd81324732ac42578c81a0f4e8480bb22206ec8bc0775b7e542781505c5a2f9b"
+      "sha256": "849e7e0d58c214807fed56fcb7b09693c42a4ed0b6929a3957d5518b44fa617a"
     },
     {
       "path": "schemas/validation.go",
