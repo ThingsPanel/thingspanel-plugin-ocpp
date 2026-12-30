@@ -1,0 +1,11 @@
+{
+  "candidate_commit": "62e3bb65462d29c5c035fc23e3ed4f007dcae930",
+  "candidate_tree": "40fcb510de0e2665e6bcf9fbf77b827eac6e15dd",
+  "catalog_sha256": "d59df1007689f66d3a2a570a47796ab12fe8e90dec56165536071f195aa05bf2",
+  "cli_sha256": "d4907a1ebb21733a562e970ee1300e32ab42d97eedff8c15548c4cff04b85e9a",
+  "contract_review_sha256": "e5db3007726ec1025fde5e5a68ddd174c09b040fd4de1cd5ae34e292d3be71f7",
+  "fixture_ip": "172.31.219.240",
+  "fixture_port": 9220,
+  "fixture_source_sha256": "50fa22f279b51746eae5fda0e6198c65539dcb2ffa1d330bb45a05ceec9ff197",
+  "state": "REVIEWED_STOCK_CANDIDATE"
+}
