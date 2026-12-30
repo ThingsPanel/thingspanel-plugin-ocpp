@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   stock:
-    if: github.repository == 'ThingsPanel/thingspanel-plugin-ocpp' && github.event.pull_request.number == 2 && github.event.pull_request.draft == true && github.event.pull_request.head.ref == 'sam/tp819-ocpp-monitor-freshness' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.sha == '03ce674b4cf6858453352eaac058e7a8798c0614' && github.repository == 'ThingsPanel/thingspanel-plugin-ocpp' && github.event.pull_request.number == 2 && github.event.pull_request.draft == true && github.event.pull_request.head.ref == 'sam/tp819-ocpp-monitor-freshness' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
