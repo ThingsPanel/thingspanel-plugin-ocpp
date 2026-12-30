@@ -1,0 +1,48 @@
+name: OCPP 2.0.0 native exact package candidates
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: ocpp-package-hold-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.event.pull_request.head.sha == '59deea66026f12386cd67e9a48b0be0f4448d509' && github.repository == 'ThingsPanel/thingspanel-plugin-ocpp' && github.event_name == 'pull_request' && github.event.pull_request.number == 2 && github.event.pull_request.draft == true && github.event.pull_request.head.ref == 'sam/tp819-ocpp-monitor-freshness' && github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            runner_arch: X64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            runner_arch: ARM64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      APPROVED_SOURCE: 5df27f36ff1925394ab67f7bd8db2d1144604028
+      APPROVED_TREE: 292539f7e7e1f955e66733a6e09dddbbdfb5c8d4
+      APPROVED_WORKFLOW_HEAD: ${{ github.event.pull_request.head.sha }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      EXPECTED_RUNNER_ARCH: ${{ matrix.runner_arch }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Native build and verify candidate only
+        shell: bash
+        run: bash ci/ocpp-package/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          path: |
+            ${{ runner.temp }}/ocpp-package-output/ocpp-image-linux-${{ matrix.arch }}.tar
+            ${{ runner.temp }}/ocpp-package-output/package-evidence.json
+          name: OCPP-v200-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 14

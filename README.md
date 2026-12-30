@@ -1,6 +1,8 @@
-# ThingsPanel OCPP 监测插件
+# ThingsPanel OCPP 监测插件 2.0.0
 
-充电桩通过真实 OCPP WebSocket 接入本目录自带 bridge；ThingsPanel 服务接入点填写 bridge 地址和只读令牌，即可发现桩、绑定设备并采集监测数据。一个二进制支持 SDK 插件、OCPP bridge、离线回放三种运行方式。
+充电桩通过真实 OCPP WebSocket 接入本目录自带 bridge；每个 ThingsPanel 插件实例只接入一台已获授权的桩及其专属私有 bridge。管理员配置地址和只读令牌，租户仅填写随机引用与授权确认，发现与绑定后采集监测数据。一个二进制支持 SDK 插件、OCPP bridge、离线回放三种运行方式。
+
+**2.0.0 是需管理员明确迁移的主要版本。** 旧版由接入点填写 bridge 地址和令牌，新版改为管理员指定的单一租户、桩与独立 bridge，并用随机引用授权。请先阅读 [安装与迁移指南](docs/INSTALL-MIGRATE-2.0.0.md)。
 
 ## 已实现范围
 
@@ -73,33 +75,23 @@ export OCPP_SNAPSHOT_TOKEN="$(openssl rand -hex 24)"
 
 ## ThingsPanel 配置和安装
 
-1. 先运行上述 bridge，并让桩完成 Accepted BootNotification。
-2. 使用 `device-connector.yaml` 和 `plugin-catalog-entry.example.json` 安装 SDK 插件实例；默认启动方式仍是 `./ocpp`，需要平台注入托管运行身份。开发环境启动示例见下方。目录中的镜像地址和 image_id 是占位符，发布时必须填入真实构建结果。
-3. 新建服务接入点，填写下列内容。`source_id` 由本目录已有 runtime 加入表单，绑定后保持固定。
+1. 操作员为一个已授权的桩部署独立的私有 bridge；该 bridge 的凭据文件只配置这一台桩。快照令牌是全 bridge 权限而非逐桩授权，禁止与其他租户共用。插件仅接受完整快照恰好一台且标识和协议都匹配；额外或错误桩使整次采集失败，不只过滤其数据。快照无法证明尚未启动的额外配置，故专属 bridge 的凭据文件是部署前提。
+2. 通过官方安装器的受控运行时配置以下必填参数，不使用默认密码，不输入真实凭据至脚本或日志。私有地址必须是字面 IP 和明确端口（RFC1918 或 ULA），不接受 DNS、代理、重定向、公开 IP、路径、查询、用户名密码或回环地址。HTTPS 使用正常证书验证。托管 SDK 身份由平台注入。
 
-```json
-{
-  "source_id": "parking-a",
-  "bridge_url": "http://127.0.0.1:9220",
-  "api_token": "offline-snapshot-token"
-}
-```
+| 参数 | 含义 |
+|---|---|
+| OCPP_OWNER_TENANT_ID | 唯一授权 ThingsPanel 租户 |
+| OCPP_OWNER_REFERENCE_SECRET | 管理员生成 32 字节随机引用（64 位小写 hex，作为 secret）；与 bridge 令牌不同 |
+| OCPP_OWNER_SOURCE_ID | 专属 bridge 的稳定来源 ID |
+| OCPP_OWNER_STATION_ID | 唯一获准桩身份（secret） |
+| OCPP_OWNER_PROTOCOL | 精确协议 ocpp1.6、ocpp2.0.1 或 ocpp2.1 |
+| OCPP_OWNER_BRIDGE_ORIGIN | 私有字面 IP/port origin（secret） |
+| OCPP_OWNER_BRIDGE_TOKEN | 独立 bridge 的快照 bearer（secret） |
 
-`bridge_url` 只接受 http(s) origin，不带路径、查询或用户信息；使用本程序提供的固定只读快照 API。容器部署时填 bridge 的容器地址，例如 `http://ocpp-bridge:9220`，不要填插件容器自己的 localhost。不同租户应使用独立 bridge 及独立令牌；当前一个快照令牌可读取该 bridge 的全部桩，不提供桥内多租户隔离。
+3. 租户接入点 voucher 只包含 owner_reference 和 own_device_authorized（true）。不允许填写 bridge URL、快照令牌、其他桩或额外字段。SDK 列表与桥接快照读取均重新核验授权；回调不访问 bridge、不修改授权，仅用于通知后台刷新缓存。发现仅返回通用名称和稳定 opaque remote_id/device_number，不泄露桩身份、地址或令牌。绑定后仅对真实当前租户、access、opaque identity 和设备凭据均一致的活动设备采集；失效或异常清除缓存，不继续使用旧授权。解绑后旧接入点不再被主动发现；需要重新绑定时使用新的已授权接入点。
+4. 旧版 bridge_url/api_token/source_id voucher 不兼容 2.0.0。迁移前停止旧插件、核验原桥接服务是否只有一个明确授权站点、轮换独立快照令牌、配置专属 owner runtime secret，并通过正常 owner API 新建/绑定接入点。旧 voucher 中的令牌可能曾进入存储/日志，不要复用。稳定外部编号由来源 ID 与桩身份派生；新协议配置 remote_id 使用同一 opaque 编号，而非旧明文桩身份。不能直接修改数据库制造绑定。
 
-4. 设备列表中的每一项代表一台桩；稳定 ID 就是 OCPP URL 中的桩身份，重连或协议切换不改变 ID。Discover 和 Collect 都使用同一份接入点配置，不要求 remote_id。绑定后 runtime/SDK 按 remote_id 关联设备，负责对账、设备 MQTT 凭据及遥测上报。
-
-```sh
-# 这些值由真实平台安装流程提供，示例不会向外部平台部署。
-export CONNECTOR_SERVICE_IDENTIFIER=ocpp
-export CONNECTOR_INSTANCE_ID=ocpp-1
-export THINGSPANEL_BACKEND_URL=http://backend:9999
-export TP_PLUGIN_RUNTIME_TOKEN='<managed-runtime-token>'
-export TP_MQTT_BROKER=tcp://mqtt:1883
-./ocpp
-```
-
-插件运行占 9001 端口，bridge 默认 9220。可运行两个本机进程或同一镜像的两个容器。镜像内 bridge 启动参数为 `bridge -listen 0.0.0.0:9220 -stations /config/stations.json`，需要额外挂载凭据文件并注入 OCPP_SNAPSHOT_TOKEN；SDK 插件容器保留默认参数。当前安装清单仅描述 SDK 容器，不会自动创建 bridge。已有 Dockerfile 可用 `docker build -t thingspanel-ocpp:local .` 构建，容器和安装器实际启动仍待环境验收。
+插件使用 9001 端口；bridge 独立部署，默认 9220。现有 bridge/replay CLI 和离线通用协议模拟器不变，不会自动变更桩的 CSMS 或重配置设备。示例目录镜像及全零 image_id 是打包占位，不可直接安装。使用真实签名目录与对应架构归档。OCPP 1.6J 已在 stock ThingsPanel 1.4.10 完成合成设备授权、绑定、遥测和撤权验收；OCPP 2.0.1/2.1 的四类消息通过本地 WebSocket 与专属 Schema 回归验证，尚不等同相同范围的平台生命周期验收。无厂商真机和 OCA 认证声明。
 
 ## 遥测字段和时间语义
 
@@ -115,11 +107,11 @@ connector/1/meter/Energy.Active.Import.Register/all/Outlet/Sample.Periodic/Wh/un
 connector/1/meter/Energy.Active.Import.Register/all/Outlet/Sample.Periodic/Wh/timestamp = 2026-12-26T01:01:00Z
 ```
 
-2.x 前缀变为 `evse/1/meter/`。后续各段依次为 measurand、phase、location、context、unit；保留这些维度以免相位或采样上下文互相覆盖，单段特殊字符做 URL 转义。缺省为 Energy.Active.Import.Register / all / Outlet / Sample.Periodic / Wh。kWh→Wh、kW→W、kvarh→varh、kvar→var、kVA→VA、kVAh→VAh；2.x 先乘 10 的 multiplier 次方，再进行单位换算。其他单位保留，不猜测。遥测使用 float64，不能用于法定计费。模型属性标识应填写这些完整字段名；平台对这些属性的保存和展示仍待实测。
+2.x 前缀变为 `evse/1/meter/`。后续各段依次为 measurand、phase、location、context、unit；保留这些维度以免相位或采样上下文互相覆盖，单段特殊字符做 URL 转义。缺省为 Energy.Active.Import.Register / all / Outlet / Sample.Periodic / Wh。kWh→Wh、kW→W、kvarh→varh、kvar→var、kVA→VA、kVAh→VAh；2.x 先乘 10 的 multiplier 次方，再进行单位换算。其他单位保留，不猜测。遥测使用 float64，不能用于法定计费。模型属性标识应填写这些完整字段名；OCPP 1.6J 的所选属性已完成 stock 1.4.10 当前值/历史值读回验证；其他点位按实际协议和平台模型配置核对。
 
 同一个维度只保留时间最新的一条，批次内乱序和跨 CALL 延迟均不会回滚值。无效数值、溢出、非法 ID、非法日期、版本错误字段、缺失必需字段会被拒绝，整条 CALL 不写入缓存。1.6 的 SignedData 不作明文数字解析，返回 PropertyConstraintViolation；2.x 带 signedMeterValue 的数字仍可监测，但不验证签名，不能作计费证明。
 
-断线保留最后数据并标 `connected=false`，本目录 runtime 对这种数据上报设备离线状态 0；WebSocket 未察觉的静默断连最长约为 max(3×heartbeat,60) 秒。重新 Boot 时清空上一会话测点，避免旧版本和旧读数混用。进程重启清空内存缓存，桩重新 Boot 后恢复发现；无历史数据库、重放队列或磁盘持久化。
+断线保留最后数据供桥接快照诊断，并标 `connected=false`；runtime 仅上报离线状态 0，不再重复发布缓存测量。在线状态与测量分别上报；每个绑定设备的测量维度按原始采样时间戳仅发送更新的记录，心跳或重连不会把同一旧测量写入新历史。去重水位保存在进程内，解绑或进程重启后不保留；首次选取的读数可能是缓存中的历史样本，其原时间戳仍保留。WebSocket 未察觉的静默断连最长约为 max(3×heartbeat,60) 秒。重新 Boot 时清空上一会话测点，避免旧版本和旧读数混用。进程重启清空内存缓存，桩重新 Boot 后恢复发现；无历史数据库、重放队列或磁盘持久化。
 
 ## 验证和限制
 
@@ -134,18 +126,20 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null .
 
 单帧最多 1 MiB；最多 1024 个配置桩、每桩 4096 个遥测字段；快照客户端最多接收 8 MiB；单连接最近 128 个请求 ID 缓存用于重复请求回执，跨连接不持久化去重。只读接口 10 秒超时、拒绝重定向，快照生成时间与插件时钟差不得超过 30 秒；两进程应同步系统时间。
 
-实际桩互通、TLS/代理、安装器、ThingsPanel 模型、MQTT 遥测读回、多租户部署和长期压力均未验收。已验证内容、依赖及许可见 RESULT.md（来源基线未附 `RESULT.md`，本轮未据此认定验收）、[DEPENDENCIES.md](DEPENDENCIES.md)、协议资料（来源基线未附 `references/README.md`，本轮未据此认定验收）。
+OCPP 1.6J 实际 stock ThingsPanel 1.4.10 隔离合成验收通过：所有者授权/发现/绑定、当前历史在线、断线和重连不重复写入旧样本、新采样时间更新、拒绝其他租户访问、解绑/撤权和正常停用。详见 [验收与迁移指南](docs/INSTALL-MIGRATE-2.0.0.md)。实际桩互通、现场 TLS/代理、其他协议版 stock 生命周期、长期压力以及现场兼容性需另行核实。依赖及许可见 [DEPENDENCIES.md](DEPENDENCIES.md)。
 
-## 本地真实平台验收队列
+## 开发环境模拟器
 
-本目录现已提供 `cmd/labsim/` Go 模拟器和 `live/case.json`，用于总控统一跑本机 ThingsPanel 安装、发现、绑定和数据读回。模拟器包含同一生产 OCPP bridge，三版本充电桩通过真实 WebSocket 连入并持续发送表值；插件主动访问 `http://sim-ocpp:9220`。启动及限制见 live/NOTES.md（来源基线未附 `live/NOTES.md`，本轮未据此认定验收）。排队就绪和本地协议测试不等于平台验收，平台结果以总控写入文件为准。
+本目录提供 `cmd/labsim/` Go 通用模拟器，包含同一生产 OCPP bridge 与三种协议的合成桩。通用多桩示例仅用于离线协议回归，不满足专属单桩 owner gate，不应作为实际安装配置。平台验收使用单桩专属 bridge 与管理员设置的私有字面 IP，具体证据见安装迁移指南。
 
 ## Source and validation scope
 
-This is an independent source repository. It includes implementation code and development test fixtures; it does not include platform acceptance records, device/tenant data, deployed services, release binaries or signed installation artifacts. Hardware, production platform and container deployment acceptance are not claimed. See [source provenance](PROVENANCE.md).
+This is an independent source repository. It includes implementation code and development test fixtures; it does not include platform acceptance records, device/tenant data, deployed services, release binaries or signed installation artifacts. Isolated stock ThingsPanel 1.4.10 synthetic OCPP 1.6J acceptance is recorded in the migration guide. Physical hardware, other OCPP version stock lifecycle, production deployment and signed-package acceptance are distinct. See [source provenance](PROVENANCE.md).
 
 ## License
 
 The ThingsPanel-owned code and build files explicitly listed in [LICENSE_SCOPE.json](LICENSE_SCOPE.json) use [Apache-2.0](LICENSE). Third-party libraries, schemas, models, generated bindings and their copyright/NOTICE files retain their original licenses; see [LICENSE_SCOPE.md](LICENSE_SCOPE.md) and third_party/. No third-party ownership is inferred from repository hosting.
 
-The maintainers have confirmed that the ThingsPanel SDK is their own component and have selected Apache-2.0 for it; the SDK licensing commit is maintained separately. The pinned v1.1.0 module archive did not contain a LICENSE file. This repository does not rewrite that tag/archive or claim the historic archive contained a file it did not contain. See the [official SDK repository](https://github.com/ThingsPanel/device-connector-sdk-go). Paid support or hosted services do not change the source license.
+The official SDK repository's affirmative [Apache-2.0 grant](https://github.com/ThingsPanel/device-connector-sdk-go/blob/b9d144ebf337200717dd606f10512f69ebc5607b/LICENSE_SCOPE.md) expressly covers v1.1.0 source fa39f24ea7bdcbe781029ec515713e7804250134; exact grant LICENSE and LICENSE_SCOPE copies accompany distribution. The pinned v1.1.0 module archive did not contain a LICENSE file. This repository does not rewrite that tag/archive or claim the historic archive contained a file it did not contain. See the [official SDK repository](https://github.com/ThingsPanel/device-connector-sdk-go). Paid support or hosted services do not change the source license.
+
+The runtime package includes the root license and scope, complete dependency materials, the original unmodified OCA schemas and their independent CC BY-ND 4.0 legal code and distributor MIT notice, and the builder Go release's license/patent material under `/licenses`. No third-party material is relicensed.
