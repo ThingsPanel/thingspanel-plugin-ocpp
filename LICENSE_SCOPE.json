@@ -12,7 +12,7 @@
     },
     {
       "path": "Dockerfile",
-      "sha256": "ce2400ce4f2a4b4d55776fe8240ec2a94a7f1672a73c6c629629e2b1cf438db4"
+      "sha256": "4d85900762d3e324deb21e8ea94f35bf1b0c2e65707e5e85a4042608ea6fd648"
     },
     {
       "path": "bridge.go",
@@ -28,7 +28,7 @@
     },
     {
       "path": "device-connector.yaml",
-      "sha256": "bd3085f7b49fb46b88b53a57a876b1733468d3a56f676059c08eee447b6bfacd"
+      "sha256": "91d48219938fd1e12a69aafbcda9f14199b81b54664cc4d5e51bfb2fd49a73d8"
     },
     {
       "path": "driver.go",
@@ -76,7 +76,7 @@
     },
     {
       "path": "plugin-catalog-entry.example.json",
-      "sha256": "d59df1007689f66d3a2a570a47796ab12fe8e90dec56165536071f195aa05bf2"
+      "sha256": "ee71f917b1610bf11da327bea1edc99992abfc40b27831c13e9b7634d5d4599b"
     },
     {
       "path": "reconcile.go",
@@ -97,6 +97,14 @@
     {
       "path": "validation.go",
       "sha256": "36d84679d664296bab3ab1f0d1eb8482189ddd7640f5349acbb8d7d69c6bbd96"
+    },
+    {
+      "path": "packaging/stage-licenses.sh",
+      "sha256": "1618f0cc96a3ebdbc50151faf92fa7e91ccdd3664bef9344c46f39cf048898d4"
+    },
+    {
+      "path": "packaging/license-source.sha256",
+      "sha256": "c21b618bce00e60f950a249c0179c6661968ffbaf5e8983d005320970447d82b"
     }
   ],
   "third_party_terms": "Preserved in original license/NOTICE files; schemas/models/generated bindings keep their original license",

@@ -1,6 +1,6 @@
 {
   "id": "ocpp",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "kind": "service",
   "description": "OCPP 1.6J/2.0.1/2.1 自有独立 bridge 监测；管理员配置单一私有 bridge、设备与租户，接入点仅填随机引用",
   "image_id": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
@@ -22,9 +22,9 @@
     "service_identifier": "ocpp",
     "http_port": 9001,
     "service_plugin": {
-      "name": "ocpp",
+      "name": "OCPP [ocpp]",
       "service_type": 2,
-      "description": "OCPP ThingsPanel connector",
+      "description": "OCPP 1.6J/2.0.1/2.1 自有独立 bridge 监测；管理员配置单一私有 bridge、设备与租户，接入点仅填随机引用",
       "config": {
         "sub_topic_prefix": "plugin/ocpp/",
         "http_address": "{alias}:{http_port}"
@@ -74,5 +74,6 @@
       "secret": true,
       "description": "Dedicated one-station bridge snapshot bearer, never entered in tenant voucher."
     }
-  }
+  },
+  "delivery": "on-demand"
 }
